@@ -5,12 +5,15 @@ import '../models/urgent_task.dart';
 import '../exceptions/task_exceptions.dart';
 import 'repository_interface.dart';
 
-class JsonTaskRepository implements Repository<Task> {
+
+/// Implémentation générique d'un dépôt basatif sur un fichier JSON.
+class JsonTaskRepository<T extends BaseTask> implements Repository<T> {
   final String filePath;
-  List<Task> _tasks = [];
+  List<T> _tasks = [];
 
   JsonTaskRepository([this.filePath = 'tasks.json']);
 
+  /// Initialise et charge les données depuis le fichier JSON.
   Future<void> init() async {
     final file = File(filePath);
     if (await file.exists()) {
@@ -22,13 +25,20 @@ class JsonTaskRepository implements Repository<Task> {
         }
         final List<dynamic> jsonList = jsonDecode(content);
         _tasks = jsonList.map((json) {
-          if (json['type'] == 'urgent') {
-            return UrgentTask.fromJson(json);
+          if (json is! Map<String, dynamic>) {
+            throw InvalidTaskDataException('Chaque élément du tableau JSON doit être un objet.');
           }
-          return Task.fromJson(json);
+          if (json['type'] == 'urgent') {
+            return UrgentTask.fromJson(json) as T;
+          }
+          return Task.fromJson(json) as T;
         }).toList();
+      } on FileSystemException catch (e) {
+        throw TaskFileAccessException('Erreur d\'accès au fichier $filePath: ${e.message}');
+      } on FormatException catch (e) {
+        throw InvalidTaskDataException('Format JSON corrompu dans $filePath: ${e.message}');
       } catch (e) {
-        throw InvalidTaskDataException('Impossible de lire le fichier JSON: $e');
+        throw InvalidTaskDataException('Impossible de lire ou d\'analyser le fichier JSON: $e');
       }
     } else {
       _tasks = [];
@@ -37,18 +47,22 @@ class JsonTaskRepository implements Repository<Task> {
   }
 
   @override
-  Future<void> add(Task item) async {
+  Future<void> add(T item) async {
+    final existingIndex = _tasks.indexWhere((t) => t.id == item.id);
+    if (existingIndex != -1) {
+      throw TaskAlreadyExistsException(item.id);
+    }
     _tasks.add(item);
     await save();
   }
 
   @override
-  Future<List<Task>> getAll() async {
-    return List.unmodifiable(_tasks);
+  Future<List<T>> getAll() async {
+    return List<T>.unmodifiable(_tasks);
   }
 
   @override
-  Future<Task?> getById(String id) async {
+  Future<T?> getById(String id) async {
     try {
       return _tasks.firstWhere((t) => t.id == id);
     } catch (_) {
@@ -57,7 +71,7 @@ class JsonTaskRepository implements Repository<Task> {
   }
 
   @override
-  Future<void> update(Task item) async {
+  Future<void> update(T item) async {
     final index = _tasks.indexWhere((t) => t.id == item.id);
     if (index == -1) {
       throw TaskNotFoundException(item.id);
@@ -78,8 +92,12 @@ class JsonTaskRepository implements Repository<Task> {
 
   @override
   Future<void> save() async {
-    final file = File(filePath);
-    final jsonContent = jsonEncode(_tasks.map((t) => t.toJson()).toList());
-    await file.writeAsString(jsonContent);
+    try {
+      final file = File(filePath);
+      final jsonContent = jsonEncode(_tasks.map((t) => t.toJson()).toList());
+      await file.writeAsString(jsonContent);
+    } on FileSystemException catch (e) {
+      throw TaskFileAccessException('Impossible d\'écrire dans le fichier $filePath: ${e.message}');
+    }
   }
 }

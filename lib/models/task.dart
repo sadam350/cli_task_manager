@@ -1,6 +1,8 @@
+import '../interfaces/displayable.dart';
+
 enum Priority { low, medium, high }
 
-abstract class BaseTask {
+abstract class BaseTask implements Displayable {
   final String id;
   String title;
   Priority priority;
@@ -15,7 +17,10 @@ abstract class BaseTask {
     DateTime? createdAt,
   }) : createdAt = createdAt ?? DateTime.now();
 
+  @override
   Map<String, dynamic> toJson();
+
+  @override
   String get formattedDisplay;
 }
 

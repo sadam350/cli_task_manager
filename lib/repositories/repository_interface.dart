@@ -1,4 +1,5 @@
-abstract class Repository<T> {
+/// Interface générique représentant un dépôt d'accès aux données.
+abstract interface class Repository<T> {
   Future<void> add(T item);
   Future<List<T>> getAll();
   Future<T?> getById(String id);

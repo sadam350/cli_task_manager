@@ -5,10 +5,20 @@ import 'package:cli_task_manager/repositories/json_task_repository.dart';
 import 'package:cli_task_manager/utils/ansi_colors.dart';
 import 'package:cli_task_manager/exceptions/task_exceptions.dart';
 
-final repo = JsonTaskRepository();
+
+final repo = JsonTaskRepository<BaseTask>();
 
 void main() async {
-  await repo.init();
+  try {
+    await repo.init();
+  } on TaskFileAccessException catch (e) {
+    print('${Ansi.red}Erreur d\'initialisation du fichier : $e${Ansi.reset}');
+  } on InvalidTaskDataException catch (e) {
+    print('${Ansi.red}Fichier de données corrompu : $e${Ansi.reset}');
+  } catch (e) {
+    print('${Ansi.red}Erreur inattendue à l\'initialisation : $e${Ansi.reset}');
+  }
+
   print('${Ansi.bold}${Ansi.cyan}=== Bienvenue dans ProTaskManager CLI ===${Ansi.reset}\n');
 
   bool running = true;
@@ -41,8 +51,16 @@ void main() async {
         default:
           print('${Ansi.red}Option invalide.${Ansi.reset}\n');
       }
+    } on TaskNotFoundException catch (e) {
+      print('${Ansi.red}[404] $e${Ansi.reset}\n');
+    } on InvalidTaskDataException catch (e) {
+      print('${Ansi.red}[Données Invalides] $e${Ansi.reset}\n');
+    } on TaskAlreadyExistsException catch (e) {
+      print('${Ansi.red}[Conflit] $e${Ansi.reset}\n');
+    } on TaskFileAccessException catch (e) {
+      print('${Ansi.red}[Fichier] $e${Ansi.reset}\n');
     } on TaskException catch (e) {
-      print('${Ansi.red}$e${Ansi.reset}\n');
+      print('${Ansi.red}[Erreur Tâche] $e${Ansi.reset}\n');
     } catch (e) {
       print('${Ansi.red}Une erreur inattendue est survenue: $e${Ansi.reset}\n');
     }
@@ -72,7 +90,7 @@ Future<void> _addTaskPrompt() async {
   if (isUrgent) {
     stdout.write('Raison de l\'urgence: ');
     final reason = stdin.readLineSync()?.trim() ?? 'Urgent';
-    final task = UrgentTask(
+    final BaseTask task = UrgentTask(
       id: id,
       title: title,
       deadline: DateTime.now().add(const Duration(days: 1)),
@@ -86,7 +104,7 @@ Future<void> _addTaskPrompt() async {
     if (pChoice == '1') priority = Priority.low;
     if (pChoice == '3') priority = Priority.high;
 
-    final task = Task(id: id, title: title, priority: priority);
+    final BaseTask task = Task(id: id, title: title, priority: priority);
     await repo.add(task);
   }
 
@@ -94,7 +112,8 @@ Future<void> _addTaskPrompt() async {
 }
 
 Future<void> _listTasksPrompt() async {
-  final tasks = await repo.getAll();
+  // Utilisation polymorphe du type abstrait BaseTask
+  final List<BaseTask> tasks = await repo.getAll();
   if (tasks.isEmpty) {
     print('${Ansi.gray}Aucune tâche enregistrée.${Ansi.reset}\n');
     return;
@@ -104,7 +123,7 @@ Future<void> _listTasksPrompt() async {
   stdout.write('Choix [1]: ');
   final sortChoice = stdin.readLineSync()?.trim();
 
-  List<Task> sortedTasks = List.from(tasks);
+  List<BaseTask> sortedTasks = List<BaseTask>.from(tasks);
   if (sortChoice == '2') {
     sortedTasks.sort((a, b) => b.createdAt.compareTo(a.createdAt));
   } else {
@@ -112,7 +131,8 @@ Future<void> _listTasksPrompt() async {
   }
 
   print('\n${Ansi.bold}=== LISTE DES TÂCHES ===${Ansi.reset}');
-  for (var task in sortedTasks) {
+  for (final BaseTask task in sortedTasks) {
+    // Appel polymorphe de formattedDisplay défini dans BaseTask (et l'interface Displayable)
     print(task.formattedDisplay);
   }
   print('');
@@ -121,7 +141,9 @@ Future<void> _listTasksPrompt() async {
 Future<void> _toggleTaskPrompt() async {
   stdout.write('ID de la tâche à modifier: ');
   final id = stdin.readLineSync()?.trim() ?? '';
-  final task = await repo.getById(id);
+  if (id.isEmpty) throw InvalidTaskDataException('L\'ID ne peut pas être vide.');
+  
+  final BaseTask? task = await repo.getById(id);
   if (task == null) throw TaskNotFoundException(id);
 
   task.isCompleted = !task.isCompleted;
@@ -132,12 +154,13 @@ Future<void> _toggleTaskPrompt() async {
 Future<void> _deleteTaskPrompt() async {
   stdout.write('ID de la tâche à supprimer: ');
   final id = stdin.readLineSync()?.trim() ?? '';
+  if (id.isEmpty) throw InvalidTaskDataException('L\'ID ne peut pas être vide.');
   await repo.delete(id);
   print('${Ansi.green}Tâche supprimée avec succès !${Ansi.reset}\n');
 }
 
 Future<void> _showDashboardPrompt() async {
-  final tasks = await repo.getAll();
+  final List<BaseTask> tasks = await repo.getAll();
   final total = tasks.length;
   if (total == 0) {
     print('${Ansi.gray}Aucune donnée disponible.${Ansi.reset}\n');
